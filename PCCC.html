@@ -1,0 +1,2220 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hệ thống Quản lý PCCC - Phường Khánh Hội, TP. Hồ Chí Minh</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet CSS & JS for Interactive Street Map -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <!-- SheetJS (XLSX) for Excel Import/Export -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            command: {
+              950: '#070b14',
+              900: '#0c1322',
+              850: '#111b2e',
+              800: '#162238',
+              700: '#1f304d',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Custom Tactical Styling & Animations */
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #070b14;
+      color: #f1f5f9;
+      overflow-x: hidden;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0c1322;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #263859;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3b5584;
+    }
+
+    /* Pulsing alert animation for active fire incidents */
+    @keyframes pulseEmergency {
+      0%, 100% {
+        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.75);
+      }
+      50% {
+        box-shadow: 0 0 0 12px rgba(239, 68, 68, 0);
+      }
+    }
+
+    .emergency-pulse {
+      animation: pulseEmergency 1.6s infinite;
+    }
+
+    @keyframes blinkBanner {
+      0%, 100% {
+        background-color: rgba(153, 27, 27, 0.96);
+      }
+      50% {
+        background-color: rgba(185, 28, 28, 0.82);
+      }
+    }
+
+    .alarm-banner-blink {
+      animation: blinkBanner 1.1s infinite;
+    }
+
+    /* Leaflet Popup Dark Tactical Override */
+    .leaflet-popup-content-wrapper {
+      background-color: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.65);
+    }
+    .leaflet-popup-tip {
+      background-color: #0f172a;
+      border: 1px solid #334155;
+    }
+    .leaflet-popup-close-button {
+      color: #cbd5e1 !important;
+    }
+
+    /* Custom Map DivIcons */
+    .pccc-marker-dot {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+      transition: transform 0.15s ease;
+    }
+    .pccc-marker-dot:hover {
+      transform: scale(1.15);
+    }
+
+    .map-container-height {
+      height: calc(100vh - 138px);
+      min-height: 460px;
+    }
+
+    @media (max-width: 1023px) {
+      .map-container-height {
+        height: 360px;
+        min-height: 320px;
+      }
+    }
+  </style>
+</head>
+<body class="bg-command-950 text-slate-100 antialiased selection:bg-amber-500/30 selection:text-amber-200">
+
+  <!-- Toast / Message Box Container (Replaces native alert/confirm) -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-3 sm:px-0"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 1. HIGH-SECURITY AUTHENTICATION SCREEN                                -->
+  <!-- ===================================================================== -->
+  <div id="authScreen" class="min-h-screen w-full flex items-center justify-center p-4 bg-gradient-to-br from-command-950 via-[#0e192f] to-command-950 relative overflow-hidden">
+    <!-- Decorative tactical grid glow -->
+    <div class="absolute inset-0 pointer-events-none opacity-20" style="background-image: radial-gradient(#38bdf8 1px, transparent 1px); background-size: 28px 28px;"></div>
+
+    <div class="w-full max-w-lg bg-command-900/95 border border-slate-700/80 rounded-2xl shadow-2xl p-6 sm:p-8 relative z-10 backdrop-blur-md">
+      <!-- Header -->
+      <div class="flex items-start justify-between gap-3 border-b border-slate-800 pb-5 mb-6">
+        <div class="flex items-center gap-3.5">
+          <div class="w-12 h-12 rounded-xl bg-red-600/20 border border-red-500/50 flex items-center justify-center text-red-400 shrink-0 shadow-lg shadow-red-950/50">
+            <!-- Shield / Flame SVG Icon -->
+            <svg class="w-7 h-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5.25-3.5 9.74-7 11-3.5-1.26-7-5.75-7-11V7l7-4z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.5 1.8-2.5 3-2.5 4.5a2.5 2.5 0 005 0c0-1.5-1-2.7-2.5-4.5z" />
+            </svg>
+          </div>
+          <div>
+            <div class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mb-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              CỔNG ĐIỀU HÀNH PCCC NỘI BỘ
+            </div>
+            <h1 class="text-lg sm:text-xl font-bold text-white tracking-tight">
+              Quản lý PCCC Phường Khánh Hội
+            </h1>
+            <p class="text-xs text-slate-400">
+              Công an Phường Khánh Hội • TP. Hồ Chí Minh
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Demo Credential Notice -->
+      <div class="mb-5 p-3.5 rounded-xl bg-sky-950/45 border border-sky-700/50 text-xs text-sky-200 space-y-1.5">
+        <div class="font-semibold text-sky-300 flex items-center gap-1.5">
+          <svg class="w-4 h-4 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          Tài khoản cán bộ mẫu (Dùng thử nghiệm hệ thống):
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 font-mono bg-command-950/70 px-3 py-2 rounded-lg border border-sky-800/50">
+          <span>ID: <strong class="text-white">CB_KHANHHOI</strong></span>
+          <span>Mật khẩu: <strong class="text-amber-300">Pccc@2026</strong></span>
+          <button type="button" id="btnFillDemoCreds" class="px-2.5 py-1 rounded-md bg-sky-600 hover:bg-sky-500 text-white font-sans font-medium text-[11px] transition cursor-pointer">
+            Điền nhanh
+          </button>
+        </div>
+      </div>
+
+      <!-- Login Form -->
+      <form id="loginForm" class="space-y-4" novalidate>
+        <div>
+          <label for="officerId" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+            Mã số / Tên đăng nhập Cán bộ
+          </label>
+          <input
+            type="text"
+            id="officerId"
+            required
+            autocomplete="username"
+            placeholder="Ví dụ: CB_KHANHHOI"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-command-950 border border-slate-700 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/25 outline-none text-sm text-white placeholder-slate-500 transition"
+          />
+        </div>
+
+        <div>
+          <label for="officerPassword" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+            Mật khẩu xác thực cấp cao
+          </label>
+          <div class="relative">
+            <input
+              type="password"
+              id="officerPassword"
+              required
+              autocomplete="current-password"
+              placeholder="Tối thiểu 8 ký tự, chữ hoa, thường, số, ký tự đặc biệt"
+              class="w-full px-3.5 py-2.5 pr-11 rounded-xl bg-command-950 border border-slate-700 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/25 outline-none text-sm text-white placeholder-slate-500 transition"
+            />
+            <button
+              type="button"
+              id="togglePasswordBtn"
+              aria-label="Hiện hoặc ẩn mật khẩu"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-white rounded-lg transition cursor-pointer"
+            >
+              <svg id="eyeIcon" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+              </svg>
+            </button>
+          </div>
+          <!-- Password Policy Helper -->
+          <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+            <span id="passwordStrengthText">Chính sách: ≥ 8 ký tự, hoa, thường, số, ký tự đặc biệt</span>
+            <span id="lockoutNotice" class="text-rose-400 font-medium"></span>
+          </div>
+        </div>
+
+        <div>
+          <label for="securityPin" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+            Mã xác nhận ca trực (PIN 4 số)
+          </label>
+          <input
+            type="text"
+            id="securityPin"
+            maxlength="4"
+            inputmode="numeric"
+            value="1140"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-command-950 border border-slate-700 focus:border-sky-400 focus:ring-2 focus:ring-sky-500/25 outline-none text-sm font-mono text-white tracking-widest transition"
+          />
+        </div>
+
+        <div id="loginErrorBox" class="hidden p-3 rounded-xl bg-rose-950/70 border border-rose-500/50 text-xs text-rose-200"></div>
+
+        <button
+          type="submit"
+          class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-semibold text-sm shadow-lg shadow-red-950/60 transition flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+          </svg>
+          Đăng nhập Hệ thống PCCC
+        </button>
+      </form>
+
+      <!-- Legal / Placeholder Data Note -->
+      <div class="mt-6 pt-4 border-t border-slate-800 text-[11px] text-slate-400 leading-relaxed space-y-1">
+        <p>
+          <strong class="text-slate-300">Căn cứ pháp lý:</strong> Vận hành theo định hướng quy định pháp luật hiện hành về Phòng cháy, chữa cháy và cứu nạn, cứu hộ (Luật PCCC &amp; CNCH và các Nghị định hướng dẫn thi hành).
+        </p>
+        <p>
+          <strong class="text-amber-300/90">Lưu ý dữ liệu mẫu:</strong> Dữ liệu cơ sở, nhân sự, thiết bị và sự cố hiển thị ban đầu là dữ liệu giả lập phục vụ kiểm thử nghiệp vụ; cán bộ có thể nhập/xuất tệp Excel (.xlsx) thực tế của địa bàn.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 2. MAIN COMMAND DASHBOARD (VISIBLE AFTER AUTHENTICATION)              -->
+  <!-- ===================================================================== -->
+  <div id="appShell" class="hidden min-h-screen flex flex-col bg-command-950">
+
+    <!-- Emergency Fire Alert Banner (Hidden unless an active fire alarm is triggered) -->
+    <div id="emergencyAlertBanner" class="hidden alarm-banner-blink border-b-2 border-red-300 text-white px-4 py-2.5 z-50">
+      <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white text-red-700 font-extrabold text-sm emergency-pulse shrink-0">
+            114
+          </span>
+          <div class="text-xs sm:text-sm">
+            <span class="font-extrabold uppercase tracking-wide bg-black/30 px-2 py-0.5 rounded mr-2">
+              Cảnh báo cháy khẩn cấp TP.HCM
+            </span>
+            <span id="emergencyAlertText" class="font-semibold"></span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            id="btnFocusEmergencyRoute"
+            class="px-3 py-1.5 rounded-lg bg-white text-red-800 hover:bg-red-50 font-bold text-xs shadow transition cursor-pointer"
+          >
+            Xem tuyến xe chữa cháy
+          </button>
+          <button
+            type="button"
+            id="btnClearEmergency"
+            class="px-3 py-1.5 rounded-lg bg-black/40 hover:bg-black/60 text-white font-semibold text-xs border border-white/30 transition cursor-pointer"
+          >
+            Đã xử lý / Tắt báo động
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Command Header -->
+    <header class="bg-command-900/95 border-b border-slate-800 sticky top-0 z-40 backdrop-blur-md">
+      <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <!-- Ward & Officer Info -->
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-sm sm:text-base font-bold text-white truncate">
+                PCCC Phường Khánh Hội • TP. Hồ Chí Minh
+              </h1>
+              <span class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
+                Liên kết Báo cháy TP.HCM: Trực tuyến
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-400 truncate">
+              Cán bộ trực: <span id="activeOfficerLabel" class="text-slate-200 font-medium"></span> • Quy tắc cảnh báo sớm: <span class="text-amber-300 font-medium">30 ngày</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Action Controls -->
+        <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          <!-- Simulate HCMC Fire Alarm -->
+          <button
+            type="button"
+            id="btnSimulateAlarm"
+            class="px-2.5 sm:px-3 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-xs shadow-md shadow-red-950/60 flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+            <span>Giả lập báo cháy TP.HCM</span>
+          </button>
+
+          <!-- Siren Toggle -->
+          <button
+            type="button"
+            id="btnToggleSiren"
+            title="Bật/Tắt âm thanh còi cảnh báo"
+            class="px-2.5 py-2 rounded-xl bg-command-800 hover:bg-command-700 text-slate-200 border border-slate-700 text-xs font-medium flex items-center gap-1 transition cursor-pointer"
+          >
+            <span id="sirenStatusText">Còi: Bật</span>
+          </button>
+
+          <!-- Import Excel -->
+          <label
+            for="excelFileInput"
+            class="px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-700/90 hover:bg-emerald-600 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            <span class="hidden sm:inline">Nhập Excel</span>
+          </label>
+          <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden" />
+
+          <!-- Export Excel -->
+          <button
+            type="button"
+            id="btnExportExcel"
+            class="px-2.5 sm:px-3 py-2 rounded-xl bg-sky-700/90 hover:bg-sky-600 text-white font-semibold text-xs flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span class="hidden sm:inline">Xuất Excel</span>
+          </button>
+
+          <!-- Lock Screen -->
+          <button
+            type="button"
+            id="btnLockScreen"
+            class="px-2.5 py-2 rounded-xl bg-command-800 hover:bg-command-700 text-amber-300 border border-slate-700 text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+            <span class="hidden md:inline">Khóa máy</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Status Bar -->
+      <div class="bg-command-950/80 border-t border-slate-800/80">
+        <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-2 grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+          <button type="button" data-filter="ALL" class="status-filter-btn flex items-center justify-between px-3 py-1.5 rounded-lg bg-command-900 border border-sky-500/50 text-left transition cursor-pointer">
+            <span class="text-slate-300 font-medium">Tổng cơ sở</span>
+            <span id="kpiTotal" class="font-mono font-bold text-white text-sm">0</span>
+          </button>
+
+          <button type="button" data-filter="GREEN" class="status-filter-btn flex items-center justify-between px-3 py-1.5 rounded-lg bg-command-900 border border-slate-800 hover:border-emerald-500/50 text-left transition cursor-pointer">
+            <span class="flex items-center gap-1.5 text-emerald-300 font-medium">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+              An toàn PCCC
+            </span>
+            <span id="kpiGreen" class="font-mono font-bold text-emerald-400 text-sm">0</span>
+          </button>
+
+          <button type="button" data-filter="YELLOW" class="status-filter-btn flex items-center justify-between px-3 py-1.5 rounded-lg bg-command-900 border border-slate-800 hover:border-amber-500/50 text-left transition cursor-pointer">
+            <span class="flex items-center gap-1.5 text-amber-300 font-medium">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+              Sắp mất AT (≤30 ngày)
+            </span>
+            <span id="kpiYellow" class="font-mono font-bold text-amber-300 text-sm">0</span>
+          </button>
+
+          <button type="button" data-filter="RED" class="status-filter-btn flex items-center justify-between px-3 py-1.5 rounded-lg bg-command-900 border border-slate-800 hover:border-rose-500/50 text-left transition cursor-pointer">
+            <span class="flex items-center gap-1.5 text-rose-300 font-medium">
+              <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+              Mất an toàn PCCC
+            </span>
+            <span id="kpiRed" class="font-mono font-bold text-rose-400 text-sm">0</span>
+          </button>
+
+          <div class="col-span-2 sm:col-span-1 flex items-center justify-between px-3 py-1.5 rounded-lg bg-command-900 border border-slate-800">
+            <span class="text-slate-400 font-medium">Trụ nước / Tổ CC</span>
+            <span id="kpiInfra" class="font-mono font-bold text-sky-300 text-xs sm:text-sm">0 / 0</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Mobile View Switcher Tabs -->
+    <div class="lg:hidden grid grid-cols-3 bg-command-900 border-b border-slate-800 p-1.5 gap-1.5 sticky top-[116px] z-30">
+      <button type="button" id="mobileTabMap" class="mobile-tab-btn py-2 rounded-lg bg-sky-600 text-white font-semibold text-xs cursor-pointer">
+        Bản đồ số
+      </button>
+      <button type="button" id="mobileTabList" class="mobile-tab-btn py-2 rounded-lg bg-command-800 text-slate-300 font-semibold text-xs cursor-pointer">
+        Danh sách cơ sở
+      </button>
+      <button type="button" id="mobileTabDispatch" class="mobile-tab-btn py-2 rounded-lg bg-command-800 text-slate-300 font-semibold text-xs cursor-pointer">
+        Điều phối &amp; Nhật ký
+      </button>
+    </div>
+
+    <!-- Main Content Grid -->
+    <main class="max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-3 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+      <!-- LEFT / CENTER COLUMN: INTERACTIVE MAP & ROUTING PANEL (7 cols on lg) -->
+      <section id="paneMap" class="lg:col-span-7 space-y-3">
+        <!-- Map Toolbar & Layer Toggles -->
+        <div class="bg-command-900 border border-slate-800 rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-semibold text-slate-300">Bản đồ tuyến đường:</span>
+            <button type="button" id="btnMapStreet" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white text-xs font-semibold cursor-pointer">
+              Chi tiết đường phố
+            </button>
+            <button type="button" id="btnMapTactical" class="px-2.5 py-1 rounded-lg bg-command-800 hover:bg-command-700 text-slate-300 text-xs font-medium cursor-pointer">
+              Tương phản tối
+            </button>
+            <button type="button" id="btnMapSatellite" class="px-2.5 py-1 rounded-lg bg-command-800 hover:bg-command-700 text-slate-300 text-xs font-medium cursor-pointer">
+              Vệ tinh / Địa hình
+            </button>
+          </div>
+
+          <div class="flex items-center gap-3 text-xs">
+            <label class="inline-flex items-center gap-1.5 text-sky-300 cursor-pointer select-none">
+              <input type="checkbox" id="toggleHydrants" checked class="rounded accent-sky-500" />
+              <span>Trụ nước PCCC</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-amber-300 cursor-pointer select-none">
+              <input type="checkbox" id="togglePublicTeams" checked class="rounded accent-amber-500" />
+              <span>Tổ chữa cháy công cộng</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Leaflet Map Canvas -->
+        <div class="relative rounded-2xl overflow-hidden border border-slate-700/80 shadow-2xl bg-command-900">
+          <div id="pcccMap" class="w-full map-container-height z-10"></div>
+
+          <!-- Map Legend Overlay -->
+          <div class="bg-command-950/90 backdrop-blur-md border-t border-slate-800 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="inline-flex items-center gap-1.5 text-emerald-300">
+                <span class="w-3 h-3 rounded-full bg-emerald-500 border border-white inline-block"></span>
+                Chấm xanh: An toàn PCCC
+              </span>
+              <span class="inline-flex items-center gap-1.5 text-amber-300">
+                <span class="w-3 h-3 rounded-full bg-amber-400 border border-white inline-block"></span>
+                Chấm vàng: Sắp mất AT (≤30 ngày)
+              </span>
+              <span class="inline-flex items-center gap-1.5 text-rose-300">
+                <span class="w-3 h-3 rounded-full bg-rose-500 border border-white inline-block"></span>
+                Chấm đỏ: Mất an toàn / Đang cháy
+              </span>
+              <span class="inline-flex items-center gap-1.5 text-sky-300">
+                <span class="w-3 h-3 rounded-sm bg-sky-500 border border-white inline-block"></span>
+                Trụ nước PCCC
+              </span>
+              <span class="inline-flex items-center gap-1.5 text-amber-200">
+                <span class="w-3 h-3 rounded-sm bg-amber-500 border border-white inline-block"></span>
+                Tổ chữa cháy CC
+              </span>
+            </div>
+            <span class="text-slate-400 font-mono">Phường Khánh Hội, TP.HCM</span>
+          </div>
+        </div>
+
+        <!-- Preliminary Fire Truck Routing Panel -->
+        <div id="routingPanel" class="bg-command-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-red-500"></span>
+                Thiết lập sơ bộ tuyến đường xe chữa cháy &amp; tiếp cận nguồn nước
+              </h2>
+              <p class="text-xs text-slate-400">
+                Tự động tính toán lộ trình tham khảo trên các tuyến đường Phường Khánh Hội (Nguyễn Tất Thành, Bến Vân Đồn, Hoàng Diệu, Tôn Đản, Đoàn Văn Bơ) khi có sự cố cháy.
+              </p>
+            </div>
+            <button
+              type="button"
+              id="btnClearRoute"
+              class="px-2.5 py-1 rounded-lg bg-command-800 hover:bg-command-700 text-slate-300 text-xs font-medium border border-slate-700 transition cursor-pointer"
+            >
+              Xóa vệt tuyến đường
+            </button>
+          </div>
+
+          <div id="routeDetailsContent" class="text-xs text-slate-300 bg-command-950/75 border border-slate-800 rounded-xl p-3.5">
+            Chưa có sự cố cháy đang kích hoạt. Nhấn <strong class="text-red-400">"Giả lập báo cháy TP.HCM"</strong> trên thanh điều khiển để hệ thống tự động cảnh báo và vẽ tuyến đường tiếp cận tối ưu sơ bộ cho xe chữa cháy.
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: FACILITY LIST, DETAIL INSPECTOR & AUDIT/ALARM FEED (5 cols on lg) -->
+      <section class="lg:col-span-5 space-y-4">
+
+        <!-- Facility Directory & Search Card -->
+        <div id="paneList" class="bg-command-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-sm font-bold text-white">Danh sách cơ sở quản lý PCCC</h2>
+            <button
+              type="button"
+              id="btnOpenAddFacility"
+              class="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+            >
+              <span>+ Thêm cơ sở</span>
+            </button>
+          </div>
+
+          <!-- Search Box -->
+          <div class="relative">
+            <input
+              type="text"
+              id="searchFacilityInput"
+              placeholder="Tìm tên cơ sở, địa chỉ, chủ cơ sở, thiết bị..."
+              class="w-full px-3.5 py-2 rounded-xl bg-command-950 border border-slate-700 focus:border-sky-400 outline-none text-xs sm:text-sm text-white placeholder-slate-500"
+            />
+          </div>
+
+          <!-- Scrollable Facility Cards -->
+          <div id="facilityListContainer" class="space-y-2 max-h-[340px] overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- Selected Facility / Hydrant / Public Team Inspector -->
+        <div id="inspectorCard" class="bg-command-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+            <h2 class="text-sm font-bold text-white">Chi tiết đối tượng trên bản đồ</h2>
+            <span id="inspectorBadge" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300">
+              Chọn 1 điểm trên bản đồ
+            </span>
+          </div>
+
+          <div id="inspectorContent" class="text-xs text-slate-300 space-y-3">
+            <p class="text-slate-400">
+              Nhấn vào <strong class="text-white">chấm màu (Xanh / Vàng / Đỏ)</strong>, <strong class="text-sky-300">trụ nước PCCC</strong> hoặc <strong class="text-amber-300">tổ chữa cháy công cộng</strong> trên bản đồ để xem đầy đủ địa chỉ, tọa độ, nhân sự, thiết bị, hồ sơ và lịch sử sự cố PCCC.
+            </p>
+          </div>
+        </div>
+
+        <!-- Live HCMC Fire Alarm Link & Security Audit Log -->
+        <div id="paneDispatch" class="bg-command-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-sm font-bold text-white">Liên kết Báo cháy TP.HCM &amp; Nhật ký bảo mật</h2>
+            <span class="text-[11px] font-mono text-emerald-400">AES-SESSION ACTIVE</span>
+          </div>
+
+          <div id="alarmFeedContainer" class="space-y-2 max-h-[210px] overflow-y-auto pr-1 text-xs"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 3. MODAL: ADD / EDIT FACILITY FOR LIVE PCCC MANAGEMENT                -->
+  <!-- ===================================================================== -->
+  <div id="facilityModal" class="hidden fixed inset-0 z-[9000] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-command-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 my-8">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white">Thêm mới cơ sở quản lý PCCC (Phường Khánh Hội)</h3>
+        <button type="button" id="btnCloseFacilityModal" class="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer">&times;</button>
+      </div>
+
+      <form id="addFacilityForm" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div class="sm:col-span-2">
+          <label class="block text-slate-300 font-semibold mb-1">Tên cơ sở / Nhà trọ / Hộ kinh doanh *</label>
+          <input type="text" id="newFacName" required placeholder="Ví dụ: Nhà trọ & Kho hàng Khánh Hội 08" class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white" />
+        </div>
+
+        <div class="sm:col-span-2">
+          <label class="block text-slate-300 font-semibold mb-1">Địa chỉ tại Phường Khánh Hội, TP.HCM *</label>
+          <input type="text" id="newFacAddress" required placeholder="Ví dụ: 142 Bến Vân Đồn, Phường Khánh Hội, TP.HCM" class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white" />
+        </div>
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Vĩ độ (Lat) *</label>
+          <input type="number" step="0.000001" id="newFacLat" required value="10.761800" class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white font-mono" />
+        </div>
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Kinh độ (Lng) *</label>
+          <input type="number" step="0.000001" id="newFacLng" required value="106.704200" class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white font-mono" />
+        </div>
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Họ tên chủ cơ sở *</label>
+          <input type="text" id="newOwnerName" required placeholder="Nguyễn Văn Mẫu" class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white" />
+        </div>
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Năm sinh chủ cơ sở *</label>
+          <input type="number" id="newOwnerBirth" required value="1982" min="1940" max="2010" class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white font-mono" />
+        </div>
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Số điện thoại chủ cơ sở *</label>
+          <input type="text" id="newOwnerPhone" required value="0900111222" class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white font-mono" />
+        </div>
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Loại thiết bị PCCC chính *</label>
+          <input type="text" id="newEquipType" required value="Bình chữa cháy bột MFZ4 & Đầu báo khói" class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white" />
+        </div>
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Ngày hết hạn thiết bị PCCC *</label>
+          <input type="date" id="newEquipExpiry" required class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white font-mono" />
+        </div>
+
+        <div>
+          <label class="block text-slate-300 font-semibold mb-1">Ngày hết hạn hồ sơ PCCC *</label>
+          <input type="date" id="newDossierExpiry" required class="w-full px-3 py-2 rounded-xl bg-command-950 border border-slate-700 text-white font-mono" />
+        </div>
+
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" id="btnCancelAddFacility" class="px-4 py-2 rounded-xl bg-command-800 hover:bg-command-700 text-slate-300 font-semibold cursor-pointer">
+            Hủy
+          </button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer">
+            Lưu &amp; Cập nhật bản đồ
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 4. APPLICATION JAVASCRIPT LOGIC                                       -->
+  <!-- ===================================================================== -->
+  <script>
+    (function () {
+      "use strict";
+
+      // ---------------------------------------------------------------------
+      // A. SECURITY & AUTHENTICATION STATE
+      // ---------------------------------------------------------------------
+      const AUTH_CONFIG = {
+        officerId: "CB_KHANHHOI",
+        // Strong password policy: >=8 chars, uppercase, lowercase, digit, special char
+        password: "Pccc@2026",
+        pin: "1140",
+        maxFailedAttempts: 5,
+        lockoutSeconds: 60,
+      };
+
+      const state = {
+        authenticated: false,
+        currentOfficer: "",
+        failedAttempts: 0,
+        lockoutUntil: 0,
+        filterStatus: "ALL",
+        searchQuery: "",
+        selectedEntity: null, // { type: 'facility'|'hydrant'|'team', id: string }
+        activeFireIncident: null,
+        sirenEnabled: true,
+        showHydrants: true,
+        showPublicTeams: true,
+        facilities: [],
+        hydrants: [],
+        publicTeams: [],
+        auditLogs: [],
+      };
+
+      // Web Audio API siren generator (no external sound URLs)
+      let audioCtx = null;
+      let sirenInterval = null;
+
+      function playSirenPulse() {
+        if (!state.sirenEnabled || !state.authenticated) return;
+        try {
+          if (!audioCtx) {
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return;
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === "suspended") {
+            audioCtx.resume();
+          }
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sawtooth";
+          const now = audioCtx.currentTime;
+          osc.frequency.setValueAtTime(580, now);
+          osc.frequency.linearRampToValueAtTime(860, now + 0.35);
+          gain.gain.setValueAtTime(0.04, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.46);
+        } catch (err) {
+          // Ignore audio errors on restricted devices
+        }
+      }
+
+      function startSirenLoop() {
+        stopSirenLoop();
+        if (!state.sirenEnabled || !state.activeFireIncident) return;
+        playSirenPulse();
+        sirenInterval = setInterval(() => {
+          if (!state.activeFireIncident || !state.sirenEnabled) {
+            stopSirenLoop();
+            return;
+          }
+          playSirenPulse();
+        }, 1200);
+      }
+
+      function stopSirenLoop() {
+        if (sirenInterval) {
+          clearInterval(sirenInterval);
+          sirenInterval = null;
+        }
+      }
+
+      // Toast notification helper (replaces native alert)
+      function showToast(message, type = "info") {
+        const container = document.getElementById("toastContainer");
+        if (!container) return;
+        const colors = {
+          info: "bg-sky-950/95 border-sky-500/60 text-sky-100",
+          success: "bg-emerald-950/95 border-emerald-500/60 text-emerald-100",
+          warning: "bg-amber-950/95 border-amber-500/60 text-amber-100",
+          danger: "bg-rose-950/95 border-rose-500/60 text-rose-100",
+        };
+        const toast = document.createElement("div");
+        toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs font-medium transition-all ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        container.appendChild(toast);
+
+        setTimeout(() => {
+          toast.style.opacity = "0";
+          toast.style.transform = "translateY(-6px)";
+          setTimeout(() => toast.remove(), 250);
+        }, 3800);
+      }
+
+      // Date helpers for 30-day rule
+      function formatDateISO(offsetDays) {
+        const d = new Date();
+        d.setHours(12, 0, 0, 0);
+        d.setDate(d.getDate() + offsetDays);
+        return d.toISOString().slice(0, 10);
+      }
+
+      function daysUntilDate(dateStr) {
+        if (!dateStr) return 9999;
+        const target = new Date(dateStr + "T23:59:59");
+        if (Number.isNaN(target.getTime())) return 9999;
+        const now = new Date();
+        const diffMs = target.getTime() - now.getTime();
+        return Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+      }
+
+      function formatDisplayDate(dateStr) {
+        if (!dateStr) return "Không xác định";
+        const parts = dateStr.split("-");
+        if (parts.length !== 3) return dateStr;
+        return `${parts[2]}/${parts[1]}/${parts[0]}`;
+      }
+
+      function addAuditLog(message, level = "info") {
+        const now = new Date();
+        const timeStr = now.toTimeString().slice(0, 8);
+        state.auditLogs.unshift({
+          id: "LOG-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
+          time: timeStr,
+          message,
+          level,
+        });
+        if (state.auditLogs.length > 60) {
+          state.auditLogs.pop();
+        }
+        renderAuditAndAlarmFeed();
+      }
+
+      // ---------------------------------------------------------------------
+      // B. SAMPLE / PLACEHOLDER DATASET FOR PHƯỜNG KHÁNH HỘI, TP.HCM
+      //    (Clearly sample/placeholder operational records for demonstration)
+      // ---------------------------------------------------------------------
+      function initializeSeedData() {
+        // Hydrants (Trụ nước PCCC) along main roads of Khánh Hội ward
+        state.hydrants = [
+          {
+            id: "TN-KH-01",
+            name: "Trụ nước PCCC KH-01 (Đường Nguyễn Tất Thành)",
+            address: "Trước số 198 Nguyễn Tất Thành, Phường Khánh Hội, TP.HCM",
+            lat: 10.7604,
+            lng: 106.7068,
+            pressure: "3.8 bar",
+            flowRate: "45 L/s",
+            status: "Hoạt động tốt",
+          },
+          {
+            id: "TN-KH-02",
+            name: "Trụ nước PCCC KH-02 (Đường Bến Vân Đồn)",
+            address: "Ngã ba Bến Vân Đồn - Khánh Hội, Phường Khánh Hội, TP.HCM",
+            lat: 10.7623,
+            lng: 106.7024,
+            pressure: "4.1 bar",
+            flowRate: "48 L/s",
+            status: "Hoạt động tốt",
+          },
+          {
+            id: "TN-KH-03",
+            name: "Trụ nước PCCC KH-03 (Đường Hoàng Diệu)",
+            address: "Số 84 Hoàng Diệu, Phường Khánh Hội, TP.HCM",
+            lat: 10.7634,
+            lng: 106.7052,
+            pressure: "3.5 bar",
+            flowRate: "40 L/s",
+            status: "Hoạt động tốt",
+          },
+          {
+            id: "TN-KH-04",
+            name: "Trụ nước PCCC KH-04 (Đường Tôn Đản)",
+            address: "Gần giao lộ Tôn Đản - Nguyễn Tất Thành, Phường Khánh Hội, TP.HCM",
+            lat: 10.7596,
+            lng: 106.7089,
+            pressure: "3.9 bar",
+            flowRate: "44 L/s",
+            status: "Hoạt động tốt",
+          },
+        ];
+
+        // Public Firefighting Teams (Tổ chữa cháy công cộng / Tổ liên gia PCCC)
+        state.publicTeams = [
+          {
+            id: "TCC-KH-01",
+            name: "Tổ chữa cháy công cộng Khu phố 1",
+            address: "Hẻm 214 Nguyễn Tất Thành, Phường Khánh Hội, TP.HCM",
+            lat: 10.7609,
+            lng: 106.7061,
+            leader: "Trần Minh Mẫu (SN 1979) - ĐT: 0909000101",
+            equipmentNote: "2 xe đẩy chữa cháy, 8 bình bột/CO2, bộ phá dỡ & còi báo động",
+          },
+          {
+            id: "TCC-KH-02",
+            name: "Tổ chữa cháy công cộng Khu phố 2",
+            address: "112 Bến Vân Đồn, Phường Khánh Hội, TP.HCM",
+            lat: 10.7628,
+            lng: 106.7031,
+            leader: "Lê Thị Mẫu (SN 1984) - ĐT: 0909000102",
+            equipmentNote: "Tủ PCCC công cộng, 6 bình chữa cháy xách tay, đèn pin & loa",
+          },
+          {
+            id: "TCC-KH-03",
+            name: "Tổ chữa cháy công cộng Khu phố 3",
+            address: "65 Hoàng Diệu, Phường Khánh Hội, TP.HCM",
+            lat: 10.7629,
+            lng: 106.7066,
+            leader: "Phạm Quốc Mẫu (SN 1976) - ĐT: 0909000103",
+            equipmentNote: "2 xe chữa cháy mini, cuộn vòi 20m, mặt nạ lọc độc",
+          },
+        ];
+
+        // Facilities (Cơ sở quản lý PCCC) covering GREEN, YELLOW (<=30 days), and RED (expired)
+        state.facilities = [
+          {
+            id: "CS-KH-101",
+            name: "Chung cư Mini & Căn hộ dịch vụ Khánh Hội 01",
+            address: "206 Nguyễn Tất Thành, Phường Khánh Hội, TP.HCM",
+            lat: 10.7606,
+            lng: 106.7064,
+            roadAccess: "Mặt tiền đường lớn Nguyễn Tất Thành (rộng > 20m, xe chữa cháy tiếp cận trực tiếp)",
+            owner: {
+              name: "Nguyễn Văn Mẫu A",
+              birthYear: 1981,
+              phone: "0912000001",
+            },
+            fireTeam: [
+              { name: "Nguyễn Văn Mẫu A", birthYear: 1981, phone: "0912000001", role: "Tổ trưởng PCCC cơ sở" },
+              { name: "Đặng Hữu Mẫu B", birthYear: 1992, phone: "0912000002", role: "Thành viên thường trực" },
+              { name: "Võ Thị Mẫu C", birthYear: 1995, phone: "0912000003", role: "Thành viên thông tin & hướng dẫn thoát nạn" },
+            ],
+            equipment: [
+              { name: "Bình chữa cháy bột ABC MFZL4", qty: 12, expiry: formatDateISO(210) },
+              { name: "Bình chữa cháy khí CO2 MT3", qty: 6, expiry: formatDateISO(185) },
+              { name: "Hệ thống báo cháy tự động & đèn Exit", qty: 1, expiry: formatDateISO(320) },
+            ],
+            dossiers: [
+              { title: "Phương án chữa cháy của cơ sở", code: "PA-KH-101/2026", expiry: formatDateISO(240) },
+              { title: "Biên bản tự kiểm tra an toàn PCCC định kỳ", code: "KT-KH-101/Q4", expiry: formatDateISO(140) },
+            ],
+            incidents: [
+              { date: "14/02/2025", cause: "Chập điện cục bộ tủ quạt thông gió tầng 2", handling: "Tổ PCCC cơ sở dập tắt kịp thời, không thiệt hại người" },
+            ],
+          },
+          {
+            id: "CS-KH-102",
+            name: "Trung tâm Thương mại & Kho hàng Bến Vân Đồn",
+            address: "128 Bến Vân Đồn, Phường Khánh Hội, TP.HCM",
+            lat: 10.7625,
+            lng: 106.7028,
+            roadAccess: "Đường Bến Vân Đồn (lộ giới thoáng, gần trụ nước TN-KH-02)",
+            owner: {
+              name: "Trần Quốc Mẫu D",
+              birthYear: 1977,
+              phone: "0913000004",
+            },
+            fireTeam: [
+              { name: "Trần Quốc Mẫu D", birthYear: 1977, phone: "0913000004", role: "Đội trưởng PCCC cơ sở" },
+              { name: "Hoàng Minh Mẫu E", birthYear: 1989, phone: "0913000005", role: "Đội phó kỹ thuật thiết bị" },
+            ],
+            equipment: [
+              { name: "Bình chữa cháy bột MFZ8", qty: 18, expiry: formatDateISO(18) }, // <= 30 days -> YELLOW
+              { name: "Họng nước chữa cháy vách tường & cuộn vòi", qty: 4, expiry: formatDateISO(150) },
+            ],
+            dossiers: [
+              { title: "Hồ sơ quản lý PCCC & CNCH cơ sở", code: "HS-KH-102/2025", expiry: formatDateISO(95) },
+            ],
+            incidents: [],
+          },
+          {
+            id: "CS-KH-103",
+            name: "Xưởng Gia công Cơ khí & Lưu trữ Vật tư Hoàng Diệu",
+            address: "78 Hoàng Diệu, Phường Khánh Hội, TP.HCM",
+            lat: 10.7632,
+            lng: 106.7058,
+            roadAccess: "Đường Hoàng Diệu (lưu ý giờ cao điểm, tiếp cận từ hướng Tôn Đản hoặc Bến Vân Đồn)",
+            owner: {
+              name: "Lê Hoàng Mẫu F",
+              birthYear: 1985,
+              phone: "0914000006",
+            },
+            fireTeam: [
+              { name: "Lê Hoàng Mẫu F", birthYear: 1985, phone: "0914000006", role: "Tổ trưởng PCCC" },
+              { name: "Phan Văn Mẫu G", birthYear: 1994, phone: "0914000007", role: "Thành viên ứng cứu" },
+            ],
+            equipment: [
+              { name: "Bình chữa cháy CO2 MT5", qty: 8, expiry: formatDateISO(-12) }, // Expired -> RED
+              { name: "Bình chữa cháy bột MFZ4", qty: 10, expiry: formatDateISO(22) },
+            ],
+            dossiers: [
+              { title: "Giấy chứng nhận / Hồ sơ thẩm duyệt & nghiệm thu PCCC", code: "TD-KH-103/2024", expiry: formatDateISO(60) },
+            ],
+            incidents: [
+              { date: "08/11/2025", cause: "Tia lửa hàn cắt kim loại bén vào giẻ lau", handling: "Đội PCCC cơ sở xử lý trong 5 phút, nhắc nhở an toàn hàn cắt" },
+            ],
+          },
+          {
+            id: "CS-KH-104",
+            name: "Nhà hàng & Dịch vụ ăn uống Tôn Đản 04",
+            address: "54 Tôn Đản, Phường Khánh Hội, TP.HCM",
+            lat: 10.7599,
+            lng: 106.7082,
+            roadAccess: "Đường Tôn Đản (gần trụ nước TN-KH-04)",
+            owner: {
+              name: "Phạm Thị Mẫu H",
+              birthYear: 1988,
+              phone: "0915000008",
+            },
+            fireTeam: [
+              { name: "Phạm Thị Mẫu H", birthYear: 1988, phone: "0915000008", role: "Tổ trưởng PCCC" },
+              { name: "Bùi Đức Mẫu I", birthYear: 1997, phone: "0915000009", role: "Thành viên bếp & gas" },
+            ],
+            equipment: [
+              { name: "Bình chữa cháy bột & thiết bị ngắt gas tự động", qty: 7, expiry: formatDateISO(190) },
+            ],
+            dossiers: [
+              { title: "Hồ sơ phương án chữa cháy & tập huấn nghiệp vụ", code: "PA-KH-104/2025", expiry: formatDateISO(-5) }, // Expired dossier -> RED
+            ],
+            incidents: [],
+          },
+          {
+            id: "CS-KH-105",
+            name: "Kho Vật tư Điện máy & Văn phòng Khánh Hội 05",
+            address: "156 Bến Vân Đồn, Phường Khánh Hội, TP.HCM",
+            lat: 10.7618,
+            lng: 106.7039,
+            roadAccess: "Đường Bến Vân Đồn (thuận lợi cho xe chữa cháy 2 hướng)",
+            owner: {
+              name: "Ngô Minh Mẫu K",
+              birthYear: 1975,
+              phone: "0916000010",
+            },
+            fireTeam: [
+              { name: "Ngô Minh Mẫu K", birthYear: 1975, phone: "0916000010", role: "Tổ trưởng PCCC" },
+              { name: "Đỗ Tuấn Mẫu L", birthYear: 1991, phone: "0916000011", role: "Thành viên bảo vệ" },
+            ],
+            equipment: [
+              { name: "Bình chữa cháy khí sạch & bột MFZ4", qty: 14, expiry: formatDateISO(260) },
+            ],
+            dossiers: [
+              { title: "Hồ sơ theo dõi phương tiện PCCC", code: "PT-KH-105/2026", expiry: formatDateISO(25) }, // <= 30 days -> YELLOW
+            ],
+            incidents: [],
+          },
+        ];
+
+        addAuditLog("Khởi tạo dữ liệu quản lý PCCC Phường Khánh Hội (5 cơ sở mẫu, 4 trụ nước, 3 tổ chữa cháy công cộng).", "info");
+      }
+
+      // ---------------------------------------------------------------------
+      // C. 30-DAY AUTOMATIC SAFETY STATUS ENGINE
+      //    Red (Mất an toàn PCCC): expired equipment/dossier (days <= 0) or active fire
+      //    Yellow (Sắp mất an toàn PCCC): no expired items, any item expiring in 1..30 days
+      //    Green (An toàn PCCC): all items > 30 days remaining & no active fire
+      // ---------------------------------------------------------------------
+      function evaluateFacilityStatus(facility) {
+        const isActiveFire =
+          state.activeFireIncident && state.activeFireIncident.facilityId === facility.id;
+
+        let minDays = 9999;
+        const reasons = [];
+
+        (facility.equipment || []).forEach((eq) => {
+          const d = daysUntilDate(eq.expiry);
+          if (d < minDays) minDays = d;
+          if (d <= 0) {
+            reasons.push(`Thiết bị "${eq.name}" đã hết hạn (${formatDisplayDate(eq.expiry)})`);
+          } else if (d <= 30) {
+            reasons.push(`Thiết bị "${eq.name}" sắp hết hạn sau ${d} ngày (${formatDisplayDate(eq.expiry)})`);
+          }
+        });
+
+        (facility.dossiers || []).forEach((doc) => {
+          const d = daysUntilDate(doc.expiry);
+          if (d < minDays) minDays = d;
+          if (d <= 0) {
+            reasons.push(`Hồ sơ "${doc.title}" đã hết hạn (${formatDisplayDate(doc.expiry)})`);
+          } else if (d <= 30) {
+            reasons.push(`Hồ sơ "${doc.title}" sắp hết hạn sau ${d} ngày (${formatDisplayDate(doc.expiry)})`);
+          }
+        });
+
+        if (isActiveFire) {
+          return {
+            code: "RED",
+            label: "Mất an toàn PCCC (ĐANG CHÁY)",
+            dotColor: "#ef4444",
+            badgeClass: "bg-rose-500/20 text-rose-300 border-rose-500/40",
+            reasons: ["ĐANG CÓ SỰ CỐ CHÁY ĐƯỢC KÍCH HOẠT TỪ HỆ THỐNG BÁO CHÁY TP.HCM", ...reasons],
+            minDays,
+          };
+        }
+
+        if (minDays <= 0) {
+          return {
+            code: "RED",
+            label: "Mất an toàn PCCC",
+            dotColor: "#ef4444",
+            badgeClass: "bg-rose-500/20 text-rose-300 border-rose-500/40",
+            reasons: reasons.length ? reasons : ["Có thiết bị hoặc hồ sơ PCCC đã hết hạn"],
+            minDays,
+          };
+        }
+
+        if (minDays <= 30) {
+          return {
+            code: "YELLOW",
+            label: "Sắp mất an toàn PCCC",
+            dotColor: "#facc15",
+            badgeClass: "bg-amber-500/20 text-amber-300 border-amber-500/40",
+            reasons: reasons.length ? reasons : ["Có thiết bị hoặc hồ sơ PCCC hết hạn trong 30 ngày tới"],
+            minDays,
+          };
+        }
+
+        return {
+          code: "GREEN",
+          label: "An toàn PCCC",
+          dotColor: "#22c55e",
+          badgeClass: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+          reasons: ["Tất cả thiết bị và hồ sơ PCCC đều còn hiệu lực (> 30 ngày)"],
+          minDays,
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      // D. LEAFLET MAP & PRELIMINARY FIRE TRUCK ROUTING
+      // ---------------------------------------------------------------------
+      let map = null;
+      let tileLayerRef = null;
+      let facilityMarkersLayer = null;
+      let hydrantMarkersLayer = null;
+      let teamMarkersLayer = null;
+      let routeLayerGroup = null;
+
+      const TILE_URLS = {
+        street: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+        tactical: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+        satellite: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      };
+
+      function initMap() {
+        if (map) {
+          map.invalidateSize();
+          return;
+        }
+        // Center on Phường Khánh Hội, TP. Hồ Chí Minh
+        map = L.map("pcccMap", {
+          center: [10.7615, 106.7055],
+          zoom: 16,
+          zoomControl: true,
+        });
+
+        tileLayerRef = L.tileLayer(TILE_URLS.street, {
+          maxZoom: 19,
+          attribution: "&copy; OpenStreetMap contributors",
+        }).addTo(map);
+
+        facilityMarkersLayer = L.layerGroup().addTo(map);
+        hydrantMarkersLayer = L.layerGroup().addTo(map);
+        teamMarkersLayer = L.layerGroup().addTo(map);
+        routeLayerGroup = L.layerGroup().addTo(map);
+
+        renderMapMarkers();
+      }
+
+      function setMapBaseLayer(mode) {
+        if (!map || !tileLayerRef) return;
+        map.removeLayer(tileLayerRef);
+        const url = TILE_URLS[mode] || TILE_URLS.street;
+        tileLayerRef = L.tileLayer(url, {
+          maxZoom: 19,
+          attribution: mode === "satellite" ? "&copy; Esri World Imagery" : "&copy; OpenStreetMap / Carto",
+        }).addTo(map);
+        tileLayerRef.bringToBack();
+      }
+
+      function getFilteredFacilities() {
+        return state.facilities.filter((f) => {
+          const st = evaluateFacilityStatus(f);
+          if (state.filterStatus !== "ALL" && st.code !== state.filterStatus) {
+            return false;
+          }
+          if (state.searchQuery.trim() !== "") {
+            const q = state.searchQuery.toLowerCase();
+            const haystack = [
+              f.name,
+              f.address,
+              f.owner?.name,
+              f.owner?.phone,
+              ...(f.equipment || []).map((e) => e.name),
+              ...(f.dossiers || []).map((d) => d.title),
+            ]
+              .join(" ")
+              .toLowerCase();
+            if (!haystack.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function renderMapMarkers() {
+        if (!map || !facilityMarkersLayer || !hydrantMarkersLayer || !teamMarkersLayer) return;
+
+        facilityMarkersLayer.clearLayers();
+        hydrantMarkersLayer.clearLayers();
+        teamMarkersLayer.clearLayers();
+
+        // 1. Facilities (Green / Yellow / Red dots)
+        const list = getFilteredFacilities();
+        list.forEach((fac) => {
+          const st = evaluateFacilityStatus(fac);
+          const isFire = state.activeFireIncident && state.activeFireIncident.facilityId === fac.id;
+          const size = isFire ? 24 : 18;
+          const icon = L.divIcon({
+            className: "",
+            html: `<div class="pccc-marker-dot ${isFire ? "emergency-pulse" : ""}" style="width:${size}px;height:${size}px;background:${st.dotColor};"></div>`,
+            iconSize: [size, size],
+            iconAnchor: [size / 2, size / 2],
+          });
+
+          const marker = L.marker([fac.lat, fac.lng], { icon });
+          marker.bindPopup(
+            `<div class="text-xs space-y-1 min-w-[210px]">
+              <div class="font-bold text-white">${escapeHtml(fac.name)}</div>
+              <div class="text-slate-300">${escapeHtml(fac.address)}</div>
+              <div class="font-mono text-[11px] text-sky-300">Tọa độ: ${fac.lat.toFixed(6)}, ${fac.lng.toFixed(6)}</div>
+              <div class="pt-1 font-semibold" style="color:${st.dotColor}">${escapeHtml(st.label)}</div>
+            </div>`
+          );
+
+          marker.on("click", () => {
+            selectEntity("facility", fac.id);
+          });
+
+          marker.addTo(facilityMarkersLayer);
+        });
+
+        // 2. Fire Hydrants (Trụ nước PCCC)
+        if (state.showHydrants) {
+          state.hydrants.forEach((h) => {
+            const hIcon = L.divIcon({
+              className: "",
+              html: `<div class="pccc-marker-dot" style="width:18px;height:18px;border-radius:5px;background:#0ea5e9;font-size:10px;font-weight:800;color:#fff;">H</div>`,
+              iconSize: [18, 18],
+              iconAnchor: [9, 9],
+            });
+            const m = L.marker([h.lat, h.lng], { icon: hIcon });
+            m.bindPopup(
+              `<div class="text-xs space-y-1 min-w-[190px]">
+                <div class="font-bold text-sky-300">${escapeHtml(h.name)}</div>
+                <div class="text-slate-300">${escapeHtml(h.address)}</div>
+                <div class="font-mono text-[11px] text-emerald-300">Áp lực: ${escapeHtml(h.pressure)} • Lưu lượng: ${escapeHtml(h.flowRate)}</div>
+              </div>`
+            );
+            m.on("click", () => selectEntity("hydrant", h.id));
+            m.addTo(hydrantMarkersLayer);
+          });
+        }
+
+        // 3. Public Firefighting Teams (Tổ chữa cháy công cộng)
+        if (state.showPublicTeams) {
+          state.publicTeams.forEach((t) => {
+            const tIcon = L.divIcon({
+              className: "",
+              html: `<div class="pccc-marker-dot" style="width:18px;height:18px;border-radius:5px;background:#f59e0b;font-size:10px;font-weight:800;color:#111827;">T</div>`,
+              iconSize: [18, 18],
+              iconAnchor: [9, 9],
+            });
+            const m = L.marker([t.lat, t.lng], { icon: tIcon });
+            m.bindPopup(
+              `<div class="text-xs space-y-1 min-w-[200px]">
+                <div class="font-bold text-amber-300">${escapeHtml(t.name)}</div>
+                <div class="text-slate-300">${escapeHtml(t.address)}</div>
+                <div class="text-[11px] text-slate-200">${escapeHtml(t.leader)}</div>
+              </div>`
+            );
+            m.on("click", () => selectEntity("team", t.id));
+            m.addTo(teamMarkersLayer);
+          });
+        }
+      }
+
+      // Haversine distance in kilometers
+      function haversineKm(lat1, lon1, lat2, lon2) {
+        const R = 6371;
+        const dLat = ((lat2 - lat1) * Math.PI) / 180;
+        const dLon = ((lon2 - lon1) * Math.PI) / 180;
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos((lat1 * Math.PI) / 180) *
+            Math.cos((lat2 * Math.PI) / 180) *
+            Math.sin(dLon / 2) *
+            Math.sin(dLon / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      // Preliminary Fire Truck Routing when a fire incident occurs in Khánh Hội
+      function computeAndDrawEmergencyRoute(facility) {
+        if (!map || !routeLayerGroup || !facility) return;
+        routeLayerGroup.clearLayers();
+
+        // Find nearest hydrant and nearest public firefighting team
+        let nearestHydrant = state.hydrants[0] || null;
+        let minHydrantDist = Infinity;
+        state.hydrants.forEach((h) => {
+          const d = haversineKm(h.lat, h.lng, facility.lat, facility.lng);
+          if (d < minHydrantDist) {
+            minHydrantDist = d;
+            nearestHydrant = h;
+          }
+        });
+
+        let nearestTeam = state.publicTeams[0] || null;
+        let minTeamDist = Infinity;
+        state.publicTeams.forEach((t) => {
+          const d = haversineKm(t.lat, t.lng, facility.lat, facility.lng);
+          if (d < minTeamDist) {
+            minTeamDist = d;
+            nearestTeam = t;
+          }
+        });
+
+        // Entry point along main arterial axis of Khánh Hội (Nguyễn Tất Thành / Bến Vân Đồn)
+        const dispatchEntry = {
+          label: "Cửa ngõ tiếp cận trục Nguyễn Tất Thành - Bến Vân Đồn",
+          lat: 10.7592,
+          lng: 106.7075,
+        };
+
+        // Road factor ~1.35x straight-line distance for urban street routing
+        const roadDistKm = Math.max(0.25, haversineKm(dispatchEntry.lat, dispatchEntry.lng, facility.lat, facility.lng) * 1.35);
+        const estMinutes = Math.max(2, Math.ceil((roadDistKm / 28) * 60));
+
+        // Draw primary fire truck route polyline (Red dashed/solid tactical line)
+        const waypoints = [
+          [dispatchEntry.lat, dispatchEntry.lng],
+          nearestHydrant ? [nearestHydrant.lat, nearestHydrant.lng] : null,
+          [facility.lat, facility.lng],
+        ].filter(Boolean);
+
+        const truckLine = L.polyline(waypoints, {
+          color: "#ef4444",
+          weight: 5,
+          opacity: 0.92,
+          dashArray: "10, 6",
+        }).addTo(routeLayerGroup);
+
+        // Draw water supply link from nearest hydrant to target facility (Cyan line)
+        if (nearestHydrant) {
+          L.polyline(
+            [
+              [nearestHydrant.lat, nearestHydrant.lng],
+              [facility.lat, facility.lng],
+            ],
+            {
+              color: "#38bdf8",
+              weight: 3,
+              opacity: 0.85,
+            }
+          ).addTo(routeLayerGroup);
+        }
+
+        // Highlight target incident circle
+        L.circleMarker([facility.lat, facility.lng], {
+          radius: 16,
+          color: "#fca5a5",
+          fillColor: "#ef4444",
+          fillOpacity: 0.35,
+          weight: 2,
+        }).addTo(routeLayerGroup);
+
+        map.fitBounds(truckLine.getBounds().pad(0.25));
+
+        const routeBox = document.getElementById("routeDetailsContent");
+        if (routeBox) {
+          routeBox.innerHTML = `
+            <div class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                <span class="font-bold text-rose-300">MỤC TIÊU CHÁY: ${escapeHtml(facility.name)} (${escapeHtml(facility.address)})</span>
+                <span class="font-mono px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-200 border border-rose-500/40">
+                  Ước tính ~${roadDistKm.toFixed(2)} km • ~${estMinutes} phút
+                </span>
+              </div>
+              <ol class="list-decimal list-inside space-y-1.5 text-slate-200">
+                <li>
+                  <strong>Hướng tiếp cận sơ bộ:</strong> Xe chữa cháy vào địa bàn Phường Khánh Hội qua trục đường chính (<em>Nguyễn Tất Thành / Bến Vân Đồn / Hoàng Diệu</em>), ưu tiên đường lớn tránh ùn tắc cục bộ.
+                </li>
+                <li>
+                  <strong>Điểm tiếp nước PCCC gần nhất:</strong> <span class="text-sky-300 font-semibold">${nearestHydrant ? escapeHtml(nearestHydrant.name) : "Đang rà soát"}</span> (cách ~${(minHydrantDist * 1.3).toFixed(2)} km).
+                </li>
+                <li>
+                  <strong>Lực lượng tại chỗ phối hợp:</strong> <span class="text-amber-300 font-semibold">${nearestTeam ? escapeHtml(nearestTeam.name) : "Tổ PCCC cơ sở"}</span> — ${nearestTeam ? escapeHtml(nearestTeam.leader) : "Hỗ trợ mở lối & hướng dẫn thoát nạn"}.
+                </li>
+                <li>
+                  <strong>Ghi chú hiện trường:</strong> ${escapeHtml(facility.roadAccess || "Kiểm tra độ thông thoáng hẻm và nguồn điện trước khi phun nước.")}
+                </li>
+              </ol>
+            </div>
+          `;
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // E. RENDER FACILITY LIST, INSPECTOR & FEED
+      // ---------------------------------------------------------------------
+      function updateKpis() {
+        const total = state.facilities.length;
+        let green = 0;
+        let yellow = 0;
+        let red = 0;
+
+        state.facilities.forEach((f) => {
+          const st = evaluateFacilityStatus(f);
+          if (st.code === "GREEN") green++;
+          else if (st.code === "YELLOW") yellow++;
+          else red++;
+        });
+
+        document.getElementById("kpiTotal").textContent = String(total);
+        document.getElementById("kpiGreen").textContent = String(green);
+        document.getElementById("kpiYellow").textContent = String(yellow);
+        document.getElementById("kpiRed").textContent = String(red);
+        document.getElementById("kpiInfra").textContent = `${state.hydrants.length} / ${state.publicTeams.length}`;
+      }
+
+      function renderFacilityList() {
+        const container = document.getElementById("facilityListContainer");
+        if (!container) return;
+
+        const list = getFilteredFacilities();
+        if (list.length === 0) {
+          container.innerHTML = `<div class="p-4 text-center text-xs text-slate-400 bg-command-950/60 rounded-xl border border-slate-800">Không tìm thấy cơ sở phù hợp với bộ lọc hiện tại.</div>`;
+          return;
+        }
+
+        container.innerHTML = list
+          .map((fac) => {
+            const st = evaluateFacilityStatus(fac);
+            const isSelected = state.selectedEntity && state.selectedEntity.type === "facility" && state.selectedEntity.id === fac.id;
+            return `
+              <button
+                type="button"
+                data-fac-id="${escapeHtml(fac.id)}"
+                class="fac-item-btn w-full text-left p-3 rounded-xl border transition cursor-pointer ${
+                  isSelected
+                    ? "bg-command-800 border-sky-400"
+                    : "bg-command-950/75 border-slate-800 hover:border-slate-600"
+                }"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-start gap-2.5 min-w-0">
+                    <span class="w-3 h-3 rounded-full mt-1 shrink-0 border border-white/70" style="background:${st.dotColor}"></span>
+                    <div class="min-w-0">
+                      <div class="font-semibold text-xs sm:text-sm text-white truncate">${escapeHtml(fac.name)}</div>
+                      <div class="text-[11px] text-slate-400 truncate">${escapeHtml(fac.address)}</div>
+                    </div>
+                  </div>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${st.badgeClass}">
+                    ${st.code === "GREEN" ? "An toàn" : st.code === "YELLOW" ? "Sắp mất AT" : "Mất AT"}
+                  </span>
+                </div>
+                <div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-400 font-mono">
+                  <span>Mã: ${escapeHtml(fac.id)}</span>
+                  <span>${fac.lat.toFixed(4)}, ${fac.lng.toFixed(4)}</span>
+                </div>
+              </button>
+            `;
+          })
+          .join("");
+
+        container.querySelectorAll(".fac-item-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-fac-id");
+            selectEntity("facility", id, true);
+          });
+        });
+      }
+
+      function selectEntity(type, id, panMap = false) {
+        state.selectedEntity = { type, id };
+        renderFacilityList();
+        renderInspector();
+
+        if (panMap && map) {
+          let target = null;
+          if (type === "facility") target = state.facilities.find((x) => x.id === id);
+          if (type === "hydrant") target = state.hydrants.find((x) => x.id === id);
+          if (type === "team") target = state.publicTeams.find((x) => x.id === id);
+          if (target) {
+            map.setView([target.lat, target.lng], 17, { animate: true });
+          }
+        }
+      }
+
+      function renderInspector() {
+        const badge = document.getElementById("inspectorBadge");
+        const content = document.getElementById("inspectorContent");
+        if (!badge || !content || !state.selectedEntity) return;
+
+        const { type, id } = state.selectedEntity;
+
+        if (type === "hydrant") {
+          const h = state.hydrants.find((x) => x.id === id);
+          if (!h) return;
+          badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40";
+          badge.textContent = "Trụ nước PCCC";
+          content.innerHTML = `
+            <div class="p-3 rounded-xl bg-command-950 border border-slate-800 space-y-1.5">
+              <div class="font-bold text-sm text-sky-300">${escapeHtml(h.name)}</div>
+              <div><span class="text-slate-400">Địa chỉ:</span> ${escapeHtml(h.address)}</div>
+              <div class="font-mono"><span class="text-slate-400">Tọa độ:</span> ${h.lat.toFixed(6)}, ${h.lng.toFixed(6)}</div>
+              <div><span class="text-slate-400">Áp lực / Lưu lượng:</span> <strong class="text-emerald-300">${escapeHtml(h.pressure)} • ${escapeHtml(h.flowRate)}</strong></div>
+              <div><span class="text-slate-400">Tình trạng:</span> ${escapeHtml(h.status)}</div>
+            </div>
+          `;
+          return;
+        }
+
+        if (type === "team") {
+          const t = state.publicTeams.find((x) => x.id === id);
+          if (!t) return;
+          badge.className = "px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40";
+          badge.textContent = "Tổ chữa cháy công cộng";
+          content.innerHTML = `
+            <div class="p-3 rounded-xl bg-command-950 border border-slate-800 space-y-1.5">
+              <div class="font-bold text-sm text-amber-300">${escapeHtml(t.name)}</div>
+              <div><span class="text-slate-400">Địa chỉ:</span> ${escapeHtml(t.address)}</div>
+              <div class="font-mono"><span class="text-slate-400">Tọa độ:</span> ${t.lat.toFixed(6)}, ${t.lng.toFixed(6)}</div>
+              <div><span class="text-slate-400">Phụ trách / Liên hệ:</span> <strong class="text-white">${escapeHtml(t.leader)}</strong></div>
+              <div><span class="text-slate-400">Trang bị:</span> ${escapeHtml(t.equipmentNote)}</div>
+            </div>
+          `;
+          return;
+        }
+
+        // Facility detail view
+        const fac = state.facilities.find((x) => x.id === id);
+        if (!fac) return;
+        const st = evaluateFacilityStatus(fac);
+
+        badge.className = `px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${st.badgeClass}`;
+        badge.textContent = st.label;
+
+        const teamRows = [
+          `<tr class="border-b border-slate-800/80">
+            <td class="py-1.5 pr-2 font-semibold text-amber-200">${escapeHtml(fac.owner?.name || "")}</td>
+            <td class="py-1.5 px-2 font-mono">${escapeHtml(String(fac.owner?.birthYear || ""))}</td>
+            <td class="py-1.5 px-2 font-mono">${escapeHtml(fac.owner?.phone || "")}</td>
+            <td class="py-1.5 pl-2 text-amber-300">Chủ cơ sở</td>
+          </tr>`,
+          ...(fac.fireTeam || []).map(
+            (m) => `<tr class="border-b border-slate-800/60">
+              <td class="py-1.5 pr-2 text-slate-200">${escapeHtml(m.name)}</td>
+              <td class="py-1.5 px-2 font-mono">${escapeHtml(String(m.birthYear || ""))}</td>
+              <td class="py-1.5 px-2 font-mono">${escapeHtml(m.phone || "")}</td>
+              <td class="py-1.5 pl-2 text-slate-400">${escapeHtml(m.role || "Đội chữa cháy")}</td>
+            </tr>`
+          ),
+        ].join("");
+
+        const equipHtml = (fac.equipment || [])
+          .map((eq) => {
+            const d = daysUntilDate(eq.expiry);
+            let tag = `<span class="text-emerald-400 font-semibold">Còn ${d} ngày (An toàn)</span>`;
+            if (d <= 0) tag = `<span class="text-rose-400 font-bold">Đã hết hạn (${Math.abs(d)} ngày)</span>`;
+            else if (d <= 30) tag = `<span class="text-amber-300 font-bold">Sắp hết hạn (${d} ngày)</span>`;
+            return `
+              <div class="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-command-900 border border-slate-800">
+                <div>
+                  <div class="font-semibold text-white">${escapeHtml(eq.name)} <span class="text-slate-400 font-normal">(SL: ${eq.qty})</span></div>
+                  <div class="text-[11px] font-mono text-slate-400">Hạn sử dụng/kiểm định: ${formatDisplayDate(eq.expiry)}</div>
+                </div>
+                <div class="text-[11px]">${tag}</div>
+              </div>
+            `;
+          })
+          .join("");
+
+        const dossierHtml = (fac.dossiers || [])
+          .map((doc) => {
+            const d = daysUntilDate(doc.expiry);
+            let tag = `<span class="text-emerald-400 font-semibold">Hiệu lực (${d} ngày)</span>`;
+            if (d <= 0) tag = `<span class="text-rose-400 font-bold">Hết hạn hồ sơ</span>`;
+            else if (d <= 30) tag = `<span class="text-amber-300 font-bold">Sắp hết hạn (${d} ngày)</span>`;
+            return `
+              <div class="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-command-900 border border-slate-800">
+                <div>
+                  <div class="font-semibold text-white">${escapeHtml(doc.title)}</div>
+                  <div class="text-[11px] font-mono text-slate-400">Số/Ký hiệu: ${escapeHtml(doc.code || "-")} • Hết hạn: ${formatDisplayDate(doc.expiry)}</div>
+                </div>
+                <div class="text-[11px]">${tag}</div>
+              </div>
+            `;
+          })
+          .join("");
+
+        const incidentHtml =
+          fac.incidents && fac.incidents.length > 0
+            ? fac.incidents
+                .map(
+                  (inc) => `
+                  <div class="p-2 rounded-lg bg-command-900 border border-slate-800 space-y-0.5">
+                    <div class="flex items-center justify-between text-[11px]">
+                      <span class="font-mono text-rose-300 font-semibold">Ngày: ${escapeHtml(inc.date)}</span>
+                      <span class="text-slate-400">Sự cố PCCC</span>
+                    </div>
+                    <div class="text-slate-200"><strong>Nguyên nhân:</strong> ${escapeHtml(inc.cause)}</div>
+                    <div class="text-slate-400"><strong>Xử lý:</strong> ${escapeHtml(inc.handling)}</div>
+                  </div>
+                `
+                )
+                .join("")
+            : `<div class="text-slate-400 italic">Chưa ghi nhận sự cố cháy nổ trên cơ sở.</div>`;
+
+        content.innerHTML = `
+          <div class="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+            <!-- Address & Coordinates -->
+            <div class="p-3 rounded-xl bg-command-950 border border-slate-800 space-y-1">
+              <div class="font-bold text-sm text-white">${escapeHtml(fac.name)}</div>
+              <div><span class="text-slate-400">Địa chỉ:</span> ${escapeHtml(fac.address)}</div>
+              <div class="font-mono text-[11px] text-sky-300">
+                Tọa độ GPS: ${fac.lat.toFixed(6)}, ${fac.lng.toFixed(6)}
+              </div>
+              <div class="text-[11px] text-amber-200/90 pt-1">
+                Đánh giá tự động: ${st.reasons.map(escapeHtml).join(" • ")}
+              </div>
+            </div>
+
+            <!-- Owner & Firefighting Team -->
+            <div class="p-3 rounded-xl bg-command-950 border border-slate-800">
+              <div class="font-bold text-xs uppercase tracking-wider text-slate-300 mb-2">
+                Chủ cơ sở &amp; Thành viên đội chữa cháy
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-[11px]">
+                  <thead>
+                    <tr class="text-slate-400 border-b border-slate-800">
+                      <th class="pb-1.5 pr-2">Họ và tên</th>
+                      <th class="pb-1.5 px-2">Năm sinh</th>
+                      <th class="pb-1.5 px-2">Số điện thoại</th>
+                      <th class="pb-1.5 pl-2">Vai trò</th>
+                    </tr>
+                  </thead>
+                  <tbody>${teamRows}</tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Fire Equipment -->
+            <div class="p-3 rounded-xl bg-command-950 border border-slate-800 space-y-2">
+              <div class="font-bold text-xs uppercase tracking-wider text-slate-300">
+                Danh sách thiết bị PCCC &amp; Ngày hết hạn
+              </div>
+              ${equipHtml}
+            </div>
+
+            <!-- PCCC Dossiers -->
+            <div class="p-3 rounded-xl bg-command-950 border border-slate-800 space-y-2">
+              <div class="font-bold text-xs uppercase tracking-wider text-slate-300">
+                Hồ sơ PCCC &amp; Ngày hết hạn
+              </div>
+              ${dossierHtml}
+            </div>
+
+            <!-- Fire Incident History -->
+            <div class="p-3 rounded-xl bg-command-950 border border-slate-800 space-y-2">
+              <div class="font-bold text-xs uppercase tracking-wider text-slate-300">
+                Danh sách sự cố PCCC
+              </div>
+              ${incidentHtml}
+            </div>
+          </div>
+        `;
+      }
+
+      function renderAuditAndAlarmFeed() {
+        const container = document.getElementById("alarmFeedContainer");
+        if (!container) return;
+
+        container.innerHTML = state.auditLogs
+          .map((log) => {
+            const cls =
+              log.level === "danger"
+                ? "border-rose-500/50 bg-rose-950/40 text-rose-200"
+                : log.level === "warning"
+                ? "border-amber-500/40 bg-amber-950/30 text-amber-200"
+                : "border-slate-800 bg-command-950/75 text-slate-300";
+            return `
+              <div class="p-2.5 rounded-xl border ${cls}">
+                <div class="font-mono text-[10px] opacity-75 mb-0.5">[${escapeHtml(log.time)}]</div>
+                <div>${escapeHtml(log.message)}</div>
+              </div>
+            `;
+          })
+          .join("");
+      }
+
+      function refreshAllViews() {
+        updateKpis();
+        renderFacilityList();
+        renderMapMarkers();
+        renderInspector();
+      }
+
+      // ---------------------------------------------------------------------
+      // F. EMERGENCY FIRE ALARM SIMULATION (HCMC FIRE ALARM LINK)
+      // ---------------------------------------------------------------------
+      function triggerSimulatedFireAlarm() {
+        if (!state.facilities.length) return;
+        // Prefer a facility on main streets of Khánh Hội
+        const target =
+          state.facilities.find((f) => f.id === "CS-KH-103") ||
+          state.facilities.find((f) => f.id === "CS-KH-101") ||
+          state.facilities[0];
+
+        state.activeFireIncident = {
+          facilityId: target.id,
+          triggeredAt: new Date().toLocaleTimeString("vi-VN"),
+          source: "Trung tâm Báo cháy 114 TP.HCM (Liên kết trực tuyến)",
+        };
+
+        // Append live incident record to the facility
+        target.incidents = target.incidents || [];
+        target.incidents.unshift({
+          date: new Date().toLocaleDateString("vi-VN"),
+          cause: "Cảnh báo tự động từ hệ thống liên kết báo cháy TP.HCM (kiểm thử sự cố)",
+          handling: "Đã phát cảnh báo toàn phường & thiết lập tuyến tiếp cận cho xe chữa cháy",
+        });
+
+        const banner = document.getElementById("emergencyAlertBanner");
+        const alertText = document.getElementById("emergencyAlertText");
+        if (banner && alertText) {
+          banner.classList.remove("hidden");
+          alertText.textContent = `CHÁY TẠI CƠ SỞ: ${target.name} — Địa chỉ: ${target.address} (${target.lat.toFixed(5)}, ${target.lng.toFixed(5)})`;
+        }
+
+        selectEntity("facility", target.id, false);
+        computeAndDrawEmergencyRoute(target);
+        refreshAllViews();
+        startSirenLoop();
+
+        addAuditLog(
+          `BÁO CHÁY KHẨN CẤP TP.HCM: Phát hiện sự cố tại "${target.name}" (${target.address}). Đã kích hoạt lộ trình xe chữa cháy.`,
+          "danger"
+        );
+        showToast(`Cảnh báo cháy khẩn cấp tại ${target.name}! Đã vẽ tuyến xe chữa cháy.`, "danger");
+      }
+
+      function clearEmergencyAlarm() {
+        state.activeFireIncident = null;
+        stopSirenLoop();
+        const banner = document.getElementById("emergencyAlertBanner");
+        if (banner) banner.classList.add("hidden");
+        refreshAllViews();
+        addAuditLog("Cán bộ đã xác nhận xử lý xong / tắt cảnh báo cháy khẩn cấp.", "info");
+        showToast("Đã tắt cảnh báo cháy khẩn cấp.", "info");
+      }
+
+      // ---------------------------------------------------------------------
+      // G. EXCEL IMPORT & EXPORT (.XLSX / .CSV VIA SHEETJS)
+      // ---------------------------------------------------------------------
+      function exportToExcel() {
+        try {
+          if (typeof XLSX === "undefined") {
+            showToast("Thư viện xuất Excel chưa sẵn sàng. Vui lòng kiểm tra kết nối mạng.", "warning");
+            return;
+          }
+
+          const wb = XLSX.utils.book_new();
+
+          // Sheet 1: Cơ sở & Trạng thái 30 ngày
+          const facRows = state.facilities.map((f) => {
+            const st = evaluateFacilityStatus(f);
+            const firstEq = (f.equipment && f.equipment[0]) || {};
+            const firstDoc = (f.dossiers && f.dossiers[0]) || {};
+            const teamSummary = (f.fireTeam || [])
+              .map((m) => `${m.name} (${m.birthYear || ""} - ${m.phone || ""})`)
+              .join("; ");
+            const incSummary = (f.incidents || [])
+              .map((i) => `${i.date}: ${i.cause}`)
+              .join(" | ");
+
+            return {
+              Ma_Co_So: f.id,
+              Ten_Co_So: f.name,
+              Dia_Chi: f.address,
+              Vi_Do_Lat: f.lat,
+              Kinh_Do_Lng: f.lng,
+              Trang_Thai_PCCC: st.label,
+              Chu_Co_So: f.owner?.name || "",
+              Nam_Sinh_Chu: f.owner?.birthYear || "",
+              SDT_Chu_Co_So: f.owner?.phone || "",
+              Doi_Chua_Chay: teamSummary,
+              Thiet_Bi_PCCC: firstEq.name || "",
+              Ngay_Het_Han_Thiet_Bi: firstEq.expiry || "",
+              Ho_So_PCCC: firstDoc.title || "",
+              Ngay_Het_Han_Ho_So: firstDoc.expiry || "",
+              Danh_Sach_Su_Co: incSummary,
+            };
+          });
+          const wsFac = XLSX.utils.json_to_sheet(facRows);
+          XLSX.utils.book_append_sheet(wb, wsFac, "CoSo_PCCC_KhanhHoi");
+
+          // Sheet 2: Trụ nước PCCC
+          const wsHyd = XLSX.utils.json_to_sheet(state.hydrants);
+          XLSX.utils.book_append_sheet(wb, wsHyd, "TruNuoc_PCCC");
+
+          // Sheet 3: Tổ chữa cháy công cộng
+          const wsTeam = XLSX.utils.json_to_sheet(state.publicTeams);
+          XLSX.utils.book_append_sheet(wb, wsTeam, "ToChuaChay_CongCong");
+
+          const fileName = `QuanLy_PCCC_KhanhHoi_${new Date().toISOString().slice(0, 10)}.xlsx`;
+          XLSX.writeFile(wb, fileName);
+
+          addAuditLog(`Xuất báo cáo Excel thành công: ${fileName}`, "success");
+          showToast(`Đã trích xuất tệp Excel: ${fileName}`, "success");
+        } catch (err) {
+          addAuditLog(`Lỗi xuất Excel: ${err.message}`, "danger");
+          showToast("Không thể xuất tệp Excel. Vui lòng thử lại.", "danger");
+        }
+      }
+
+      function importFromExcel(file) {
+        if (!file) return;
+        if (typeof XLSX === "undefined") {
+          showToast("Thư viện đọc Excel chưa sẵn sàng.", "warning");
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = function (e) {
+          try {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: "array" });
+            const firstSheetName = workbook.SheetNames[0];
+            const worksheet = workbook.Sheets[firstSheetName];
+            const rows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+
+            if (!Array.isArray(rows) || rows.length === 0) {
+              showToast("Tệp Excel không có dữ liệu hợp lệ.", "warning");
+              return;
+            }
+
+            let importedCount = 0;
+            rows.forEach((row, idx) => {
+              const name = String(row.Ten_Co_So || row["Tên cơ sở"] || row.name || "").trim();
+              const address = String(row.Dia_Chi || row["Địa chỉ"] || row.address || "Phường Khánh Hội, TP.HCM").trim();
+              if (!name) return;
+
+              const latRaw = parseFloat(row.Vi_Do_Lat || row.Lat || row.lat);
+              const lngRaw = parseFloat(row.Kinh_Do_Lng || row.Lng || row.lng);
+              const lat = Number.isFinite(latRaw) ? latRaw : 10.7612 + (idx % 5) * 0.0005;
+              const lng = Number.isFinite(lngRaw) ? lngRaw : 106.705 + (idx % 5) * 0.0005;
+
+              const id = String(row.Ma_Co_So || row.ID || `CS-IMP-${Date.now()}-${idx + 1}`).trim();
+              const eqName = String(row.Thiet_Bi_PCCC || row["Thiết bị PCCC"] || "Bình chữa cháy tiêu chuẩn").trim();
+              const eqExpiry = String(row.Ngay_Het_Han_Thiet_Bi || row.EquipExpiry || formatDateISO(45)).trim();
+              const docTitle = String(row.Ho_So_PCCC || row["Hồ sơ PCCC"] || "Hồ sơ quản lý PCCC").trim();
+              const docExpiry = String(row.Ngay_Het_Han_Ho_So || row.DossierExpiry || formatDateISO(90)).trim();
+
+              const teamMembers = [];
+              const rawTeam = String(row.Doi_Chua_Chay || row["Đội chữa cháy"] || "").trim();
+              if (rawTeam) {
+                rawTeam.split(";").forEach((part) => {
+                  const p = part.trim();
+                  if (p) {
+                    teamMembers.push({
+                      name: p,
+                      birthYear: "",
+                      phone: "",
+                      role: "Thành viên đội chữa cháy",
+                    });
+                  }
+                });
+              }
+
+              const facilityObj = {
+                id,
+                name,
+                address,
+                lat,
+                lng,
+                roadAccess: "Cập nhật từ tệp Excel địa bàn Phường Khánh Hội",
+                owner: {
+                  name: String(row.Chu_Co_So || row["Chủ cơ sở"] || "Chủ cơ sở").trim(),
+                  birthYear: row.Nam_Sinh_Chu || "",
+                  phone: String(row.SDT_Chu_Co_So || row["SĐT"] || "").trim(),
+                },
+                fireTeam: teamMembers,
+                equipment: [{ name: eqName, qty: 1, expiry: eqExpiry }],
+                dossiers: [{ title: docTitle, code: id, expiry: docExpiry }],
+                incidents: row.Danh_Sach_Su_Co
+                  ? [{ date: "Nhập Excel", cause: String(row.Danh_Sach_Su_Co), handling: "Đã ghi nhận" }]
+                  : [],
+              };
+
+              const existingIdx = state.facilities.findIndex((x) => x.id === id);
+              if (existingIdx >= 0) {
+                state.facilities[existingIdx] = facilityObj;
+              } else {
+                state.facilities.unshift(facilityObj);
+              }
+              importedCount++;
+            });
+
+            refreshAllViews();
+            addAuditLog(`Đã nhập ${importedCount} bản ghi cơ sở PCCC từ tệp "${file.name}".`, "success");
+            showToast(`Đã nhập thành công ${importedCount} cơ sở từ Excel!`, "success");
+          } catch (err) {
+            addAuditLog(`Lỗi đọc tệp Excel "${file.name}": ${err.message}`, "danger");
+            showToast("Lỗi khi đọc tệp Excel. Hãy kiểm tra định dạng cột.", "danger");
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      }
+
+      // ---------------------------------------------------------------------
+      // H. AUTHENTICATION & UI EVENT WIRING
+      // ---------------------------------------------------------------------
+      function validatePasswordPolicy(pwd) {
+        return (
+          typeof pwd === "string" &&
+          pwd.length >= 8 &&
+          /[A-Z]/.test(pwd) &&
+          /[a-z]/.test(pwd) &&
+          /[0-9]/.test(pwd) &&
+          /[^A-Za-z0-9]/.test(pwd)
+        );
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#039;");
+      }
+
+      function enterAuthenticatedShell(officer) {
+        state.authenticated = true;
+        state.currentOfficer = officer;
+        document.getElementById("authScreen").classList.add("hidden");
+        document.getElementById("appShell").classList.remove("hidden");
+        document.getElementById("activeOfficerLabel").textContent = `${officer} (CA Phường Khánh Hội)`;
+
+        initMap();
+        refreshAllViews();
+        if (!state.selectedEntity && state.facilities.length > 0) {
+          selectEntity("facility", state.facilities[0].id, false);
+        }
+        addAuditLog(`Cán bộ "${officer}" đăng nhập thành công vào hệ thống PCCC Phường Khánh Hội.`, "info");
+      }
+
+      function lockSession() {
+        state.authenticated = false;
+        stopSirenLoop();
+        addAuditLog(`Cán bộ "${state.currentOfficer}" đã khóa màn hình phiên làm việc.`, "warning");
+        document.getElementById("appShell").classList.add("hidden");
+        document.getElementById("authScreen").classList.remove("hidden");
+        document.getElementById("officerPassword").value = "";
+      }
+
+      document.addEventListener("DOMContentLoaded", () => {
+        initializeSeedData();
+
+        // Set default modal dates
+        const eqDateInput = document.getElementById("newEquipExpiry");
+        const docDateInput = document.getElementById("newDossierExpiry");
+        if (eqDateInput) eqDateInput.value = formatDateISO(120);
+        if (docDateInput) docDateInput.value = formatDateISO(180);
+
+        // Demo credential quick-fill
+        document.getElementById("btnFillDemoCreds").addEventListener("click", () => {
+          document.getElementById("officerId").value = AUTH_CONFIG.officerId;
+          document.getElementById("officerPassword").value = AUTH_CONFIG.password;
+          document.getElementById("securityPin").value = AUTH_CONFIG.pin;
+          showToast("Đã điền thông tin cán bộ mẫu.", "info");
+        });
+
+        // Password show/hide toggle
+        document.getElementById("togglePasswordBtn").addEventListener("click", () => {
+          const inp = document.getElementById("officerPassword");
+          inp.type = inp.type === "password" ? "text" : "password";
+        });
+
+        // Login form submit with brute-force lockout protection
+        document.getElementById("loginForm").addEventListener("submit", (e) => {
+          e.preventDefault();
+          const errBox = document.getElementById("loginErrorBox");
+          errBox.classList.add("hidden");
+
+          const nowSec = Math.floor(Date.now() / 1000);
+          if (state.lockoutUntil > nowSec) {
+            const rem = state.lockoutUntil - nowSec;
+            errBox.textContent = `Tài khoản tạm khóa bảo mật do nhập sai nhiều lần. Vui lòng thử lại sau ${rem} giây.`;
+            errBox.classList.remove("hidden");
+            return;
+          }
+
+          const idVal = document.getElementById("officerId").value.trim().toUpperCase();
+          const pwdVal = document.getElementById("officerPassword").value;
+          const pinVal = document.getElementById("securityPin").value.trim();
+
+          if (!validatePasswordPolicy(pwdVal)) {
+            errBox.textContent = "Mật khẩu chưa đạt chuẩn bảo mật (cần ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt).";
+            errBox.classList.remove("hidden");
+            return;
+          }
+
+          if (idVal === AUTH_CONFIG.officerId && pwdVal === AUTH_CONFIG.password && pinVal === AUTH_CONFIG.pin) {
+            state.failedAttempts = 0;
+            enterAuthenticatedShell(idVal);
+          } else {
+            state.failedAttempts++;
+            if (state.failedAttempts >= AUTH_CONFIG.maxFailedAttempts) {
+              state.lockoutUntil = nowSec + AUTH_CONFIG.lockoutSeconds;
+              state.failedAttempts = 0;
+              errBox.textContent = `Sai thông tin xác thực ${AUTH_CONFIG.maxFailedAttempts} lần. Tạm khóa ${AUTH_CONFIG.lockoutSeconds} giây.`;
+            } else {
+              errBox.textContent = `Mã cán bộ, mật khẩu hoặc mã PIN không đúng (Lần thử ${state.failedAttempts}/${AUTH_CONFIG.maxFailedAttempts}).`;
+            }
+            errBox.classList.remove("hidden");
+          }
+        });
+
+        // Lock screen button
+        document.getElementById("btnLockScreen").addEventListener("click", lockSession);
+
+        // Status filter buttons
+        document.querySelectorAll(".status-filter-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const f = btn.getAttribute("data-filter");
+            state.filterStatus = f || "ALL";
+            document.querySelectorAll(".status-filter-btn").forEach((b) => {
+              b.classList.remove("border-sky-500/50");
+              b.classList.add("border-slate-800");
+            });
+            btn.classList.remove("border-slate-800");
+            btn.classList.add("border-sky-500/50");
+            renderFacilityList();
+            renderMapMarkers();
+          });
+        });
+
+        // Search input
+        document.getElementById("searchFacilityInput").addEventListener("input", (e) => {
+          state.searchQuery = e.target.value;
+          renderFacilityList();
+          renderMapMarkers();
+        });
+
+        // Map base layers
+        document.getElementById("btnMapStreet").addEventListener("click", () => setMapBaseLayer("street"));
+        document.getElementById("btnMapTactical").addEventListener("click", () => setMapBaseLayer("tactical"));
+        document.getElementById("btnMapSatellite").addEventListener("click", () => setMapBaseLayer("satellite"));
+
+        // Hydrants & Public teams layer toggles
+        document.getElementById("toggleHydrants").addEventListener("change", (e) => {
+          state.showHydrants = e.target.checked;
+          renderMapMarkers();
+        });
+        document.getElementById("togglePublicTeams").addEventListener("change", (e) => {
+          state.showPublicTeams = e.target.checked;
+          renderMapMarkers();
+        });
+
+        // Emergency alarm buttons
+        document.getElementById("btnSimulateAlarm").addEventListener("click", triggerSimulatedFireAlarm);
+        document.getElementById("btnClearEmergency").addEventListener("click", clearEmergencyAlarm);
+        document.getElementById("btnFocusEmergencyRoute").addEventListener("click", () => {
+          if (state.activeFireIncident) {
+            const fac = state.facilities.find((f) => f.id === state.activeFireIncident.facilityId);
+            if (fac) computeAndDrawEmergencyRoute(fac);
+          }
+        });
+        document.getElementById("btnClearRoute").addEventListener("click", () => {
+          if (routeLayerGroup) routeLayerGroup.clearLayers();
+          document.getElementById("routeDetailsContent").innerHTML = "Đã xóa vệt tuyến đường tạm thời trên bản đồ.";
+        });
+
+        // Siren toggle
+        document.getElementById("btnToggleSiren").addEventListener("click", () => {
+          state.sirenEnabled = !state.sirenEnabled;
+          document.getElementById("sirenStatusText").textContent = state.sirenEnabled ? "Còi: Bật" : "Còi: Tắt";
+          if (!state.sirenEnabled) stopSirenLoop();
+          else if (state.activeFireIncident) startSirenLoop();
+        });
+
+        // Excel Export & Import
+        document.getElementById("btnExportExcel").addEventListener("click", exportToExcel);
+        document.getElementById("excelFileInput").addEventListener("change", (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (file) importFromExcel(file);
+          e.target.value = "";
+        });
+
+        // Add Facility Modal
+        const modal = document.getElementById("facilityModal");
+        document.getElementById("btnOpenAddFacility").addEventListener("click", () => modal.classList.remove("hidden"));
+        document.getElementById("btnCloseFacilityModal").addEventListener("click", () => modal.classList.add("hidden"));
+        document.getElementById("btnCancelAddFacility").addEventListener("click", () => modal.classList.add("hidden"));
+
+        document.getElementById("addFacilityForm").addEventListener("submit", (e) => {
+          e.preventDefault();
+          const name = document.getElementById("newFacName").value.trim();
+          const address = document.getElementById("newFacAddress").value.trim();
+          const lat = parseFloat(document.getElementById("newFacLat").value);
+          const lng = parseFloat(document.getElementById("newFacLng").value);
+          const ownerName = document.getElementById("newOwnerName").value.trim();
+          const ownerBirth = parseInt(document.getElementById("newOwnerBirth").value, 10) || 1980;
+          const ownerPhone = document.getElementById("newOwnerPhone").value.trim();
+          const eqType = document.getElementById("newEquipType").value.trim();
+          const eqExpiry = document.getElementById("newEquipExpiry").value;
+          const docExpiry = document.getElementById("newDossierExpiry").value;
+
+          if (!name || !address || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+            showToast("Vui lòng nhập đầy đủ tên, địa chỉ và tọa độ hợp lệ.", "warning");
+            return;
+          }
+
+          const newId = "CS-KH-" + String(Math.floor(200 + Math.random() * 799));
+          const created = {
+            id: newId,
+            name,
+            address,
+            lat,
+            lng,
+            roadAccess: "Cập nhật trực tiếp trên hệ thống Phường Khánh Hội",
+            owner: { name: ownerName, birthYear: ownerBirth, phone: ownerPhone },
+            fireTeam: [
+              { name: ownerName, birthYear: ownerBirth, phone: ownerPhone, role: "Tổ trưởng PCCC cơ sở" },
+            ],
+            equipment: [{ name: eqType, qty: 1, expiry: eqExpiry }],
+            dossiers: [{ title: "Hồ sơ quản lý PCCC cơ sở", code: newId, expiry: docExpiry }],
+            incidents: [],
+          };
+
+          state.facilities.unshift(created);
+          modal.classList.add("hidden");
+          e.target.reset();
+          eqDateInput.value = formatDateISO(120);
+          docDateInput.value = formatDateISO(180);
+
+          selectEntity("facility", newId, true);
+          refreshAllViews();
+          addAuditLog(`Thêm mới cơ sở PCCC "${name}" (${newId}) tại ${address}.`, "success");
+          showToast(`Đã thêm cơ sở "${name}" và cập nhật chấm trạng thái trên bản đồ.`, "success");
+        });
+
+        // Mobile tabs switcher
+        const paneMap = document.getElementById("paneMap");
+        const paneList = document.getElementById("paneList");
+        const paneDispatch = document.getElementById("paneDispatch");
+        const tabMap = document.getElementById("mobileTabMap");
+        const tabList = document.getElementById("mobileTabList");
+        const tabDispatch = document.getElementById("mobileTabDispatch");
+
+        function setMobileView(tab) {
+          if (window.innerWidth >= 1024) {
+            paneMap.classList.remove("hidden");
+            paneList.classList.remove("hidden");
+            paneDispatch.classList.remove("hidden");
+            return;
+          }
+          [tabMap, tabList, tabDispatch].forEach((t) => {
+            t.className = "mobile-tab-btn py-2 rounded-lg bg-command-800 text-slate-300 font-semibold text-xs cursor-pointer";
+          });
+          paneMap.classList.add("hidden");
+          paneList.classList.add("hidden");
+          paneDispatch.classList.add("hidden");
+
+          if (tab === "map") {
+            tabMap.className = "mobile-tab-btn py-2 rounded-lg bg-sky-600 text-white font-semibold text-xs cursor-pointer";
+            paneMap.classList.remove("hidden");
+            if (map) setTimeout(() => map.invalidateSize(), 100);
+          } else if (tab === "list") {
+            tabList.className = "mobile-tab-btn py-2 rounded-lg bg-sky-600 text-white font-semibold text-xs cursor-pointer";
+            paneList.classList.remove("hidden");
+          } else {
+            tabDispatch.className = "mobile-tab-btn py-2 rounded-lg bg-sky-600 text-white font-semibold text-xs cursor-pointer";
+            paneDispatch.classList.remove("hidden");
+          }
+        }
+
+        tabMap.addEventListener("click", () => setMobileView("map"));
+        tabList.addEventListener("click", () => setMobileView("list"));
+        tabDispatch.addEventListener("click", () => setMobileView("dispatch"));
+
+        window.addEventListener("resize", () => {
+          if (window.innerWidth >= 1024) {
+            paneMap.classList.remove("hidden");
+            paneList.classList.remove("hidden");
+            paneDispatch.classList.remove("hidden");
+          }
+          if (map) map.invalidateSize();
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
